@@ -18,11 +18,12 @@
     <description>Spring Boot服务通用脚手架 - DDD四层架构</description>
 
     <modules>
-        <module>fly-domain</module>
-        <module>fly-application</module>
-        <module>fly-infrastructure</module>
-        <module>fly-interfaces</module>
-        <module>fly-starter</module>
+        <module>tiny-fly-common</module>
+        <module>tiny-fly-domain</module>
+        <module>tiny-fly-application</module>
+        <module>tiny-fly-infrastructure</module>
+        <module>tiny-fly-interfaces</module>
+        <module>tiny-fly-starter</module>
     </modules>
 
     <properties>
@@ -51,22 +52,27 @@
             <!-- 内部模块 -->
             <dependency>
                 <groupId>com.bird</groupId>
-                <artifactId>fly-domain</artifactId>
+                <artifactId>tiny-fly-common</artifactId>
                 <version>${fly.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.bird</groupId>
-                <artifactId>fly-application</artifactId>
+                <artifactId>tiny-fly-domain</artifactId>
                 <version>${fly.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.bird</groupId>
-                <artifactId>fly-infrastructure</artifactId>
+                <artifactId>tiny-fly-application</artifactId>
                 <version>${fly.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.bird</groupId>
-                <artifactId>fly-interfaces</artifactId>
+                <artifactId>tiny-fly-infrastructure</artifactId>
+                <version>${fly.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.bird</groupId>
+                <artifactId>tiny-fly-interfaces</artifactId>
                 <version>${fly.version}</version>
             </dependency>
 

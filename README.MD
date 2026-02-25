@@ -520,7 +520,7 @@ DAO 演变成了：
 
 ## 功能特性
 
-- ✅ Swagger 文档：http://localhost:10001/doc.html
+- ✅ Swagger 文档：http://localhost:10086/doc.html
 - ✅ 数据库支持（Redis、MySQL）
 - ✅ 全局 TraceId 链路追踪
 - ✅ JWT 鉴权
