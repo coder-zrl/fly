@@ -1,0 +1,140 @@
+@startuml user-login-sequence
+' ============================================
+' 用户登录时序图
+' 版本: V1.0.0
+' 描述: 展示用户登录的完整流程（含 JWT 生成）
+' ============================================
+
+title 用户登录流程时序图
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceMessageAlign center
+
+skinparam participant {
+    BackgroundColor #E3F2FD
+    BorderColor #1565C0
+    FontColor #1565C0
+}
+
+actor "用户" as User #LightBlue
+participant "UserController\n<<interfaces>>" as Controller #LightGreen
+participant "UserApplicationService\n<<application>>" as AppService #LightYellow
+participant "UserDomainService\n<<domain>>" as DomainService #LightCoral
+participant "UserRepository\n<<domain interface>>" as RepoInterface #LightCoral
+participant "UserRepositoryImpl\n<<infrastructure>>" as RepoImpl #LightGray
+participant "JwtUtils\n<<infrastructure>>" as JwtUtils #LightGray
+participant "UserCache\n<<infrastructure>>" as Cache #LightGray
+database "MySQL" as DB #LightBlue
+database "Redis" as Redis #Pink
+
+== 1. 接收登录请求 ==
+
+User -> Controller : POST /api/users/login\n{username, password}
+activate Controller
+
+Controller -> Controller : @Valid 参数校验
+
+== 2. 应用层编排 ==
+
+Controller -> AppService : login(UserLoginRequest)
+activate AppService
+
+== 3. 领域层业务逻辑 ==
+
+AppService -> DomainService : authenticate(username, password)
+activate DomainService
+
+' 查询用户
+DomainService -> RepoInterface : findByUsername(username)
+activate RepoInterface
+
+== 4. 基础设施层 - 查询用户 ==
+
+RepoInterface -> RepoImpl : findByUsername(username)
+activate RepoImpl
+
+' 先查缓存
+RepoImpl -> Cache : get(username)
+activate Cache
+Cache -> Redis : GET user:username:{username}
+Redis --> Cache : null (缓存未命中)
+Cache --> RepoImpl : null
+deactivate Cache
+
+' 查数据库
+RepoImpl -> DB : SELECT * FROM t_user\nWHERE username = ?
+DB --> RepoImpl : UserPO
+
+' 写入缓存
+RepoImpl -> Cache : put(User)
+activate Cache
+Cache -> Redis : SET user:username:{username}\nEX 3600
+Redis --> Cache : OK
+Cache --> RepoImpl : void
+deactivate Cache
+
+RepoImpl -> RepoImpl : toEntity(UserPO)
+RepoImpl --> RepoInterface : User
+deactivate RepoImpl
+
+RepoInterface --> DomainService : User
+deactivate RepoInterface
+
+== 5. 领域层 - 验证密码 ==
+
+DomainService -> DomainService : verifyPassword(inputPwd, user.password)
+
+alt 密码错误
+    DomainService --> AppService : throw DomainException("密码错误")
+    AppService --> Controller : throw Exception
+    Controller --> User : 401 Unauthorized\n{error: "用户名或密码错误"}
+end
+
+DomainService -> DomainService : checkUserStatus(user)
+
+alt 用户状态异常
+    DomainService --> AppService : throw DomainException("账户已锁定")
+    AppService --> Controller : throw Exception
+    Controller --> User : 403 Forbidden\n{error: "账户已锁定"}
+end
+
+DomainService --> AppService : User (验证通过)
+deactivate DomainService
+
+== 6. 生成 JWT Token ==
+
+AppService -> JwtUtils : generateToken(userId, username)
+activate JwtUtils
+
+note right of JwtUtils
+  JWT Payload:
+  - userId
+  - username
+  - exp (过期时间)
+  - iat (签发时间)
+end note
+
+JwtUtils --> AppService : token (JWT)
+deactivate JwtUtils
+
+== 7. 更新登录信息 ==
+
+AppService -> DomainService : updateLoginInfo(userId, ip)
+activate DomainService
+DomainService -> RepoInterface : save(user)
+RepoInterface -> RepoImpl : save(user)
+RepoImpl -> DB : UPDATE t_user\nSET last_login_at = NOW(),\nlast_login_ip = ?
+RepoImpl --> RepoInterface : User
+RepoInterface --> DomainService : User
+DomainService --> AppService : void
+deactivate DomainService
+
+== 8. 返回登录结果 ==
+
+AppService --> Controller : LoginResponse\n{token, userInfo}
+deactivate AppService
+
+Controller --> User : 200 OK\n{token: "eyJ...", user: {...}}
+deactivate Controller
+
+@enduml

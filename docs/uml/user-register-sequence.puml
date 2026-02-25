@@ -1,0 +1,175 @@
+@startuml user-register-sequence
+' ============================================
+' 用户注册时序图
+' 版本: V1.0.0
+' 描述: 展示用户注册的完整流程
+' ============================================
+
+title 用户注册流程时序图
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+
+skinparam participant {
+    BackgroundColor #E3F2FD
+    BorderColor #1565C0
+    FontColor #1565C0
+}
+
+skinparam note {
+    BackgroundColor #FFF9C4
+    BorderColor #FBC02D
+}
+
+actor "用户" as User #LightBlue
+participant "UserController\n<<interfaces>>" as Controller #LightGreen
+participant "UserApplicationService\n<<application>>" as AppService #LightYellow
+participant "UserAssembler\n<<application>>" as Assembler #LightYellow
+participant "UserDomainService\n<<domain>>" as DomainService #LightCoral
+participant "UserRepository\n<<domain interface>>" as RepoInterface #LightCoral
+participant "UserRepositoryImpl\n<<infrastructure>>" as RepoImpl #LightGray
+participant "UserMapper\n<<infrastructure>>" as Mapper #LightGray
+participant "UserEventPublisher\n<<domain interface>>" as EventPubInterface #LightCoral
+participant "UserEventProducer\n<<infrastructure>>" as EventProducer #LightGray
+database "MySQL" as DB #LightBlue
+queue "MQ" as MQ #LightPink
+
+== 1. 接收请求（Interfaces 层） ==
+
+User -> Controller : POST /api/users/register\n{username, password, email}
+activate Controller
+
+Controller -> Controller : @Valid 参数校验\n(格式校验)
+
+note right of Controller
+  接口层职责：
+  - 接收 HTTP 请求
+  - 参数格式校验
+  - 调用应用层
+  - 返回响应
+end note
+
+== 2. 业务编排（Application 层） ==
+
+Controller -> AppService : register(UserRegisterRequest)
+activate AppService
+
+AppService -> Assembler : toEntity(request)
+activate Assembler
+Assembler --> AppService : User (Entity)
+deactivate Assembler
+
+note right of AppService
+  应用层职责：
+  - DTO ↔ Entity 转换
+  - 编排领域服务
+  - 事务控制
+  - 发布领域事件
+end note
+
+== 3. 业务逻辑（Domain 层） ==
+
+AppService -> DomainService : register(User)
+activate DomainService
+
+note right of DomainService
+  领域层职责：
+  - 核心业务规则
+  - 不依赖框架
+  - 只依赖接口
+end note
+
+' 检查用户名是否存在
+DomainService -> RepoInterface : existsByUsername(username)
+activate RepoInterface
+
+== 4. 技术实现（Infrastructure 层） ==
+
+RepoInterface -> RepoImpl : existsByUsername(username)
+activate RepoImpl
+
+note right of RepoImpl
+  基础设施层职责：
+  - 实现领域接口
+  - 数据库操作
+  - PO ↔ Entity 转换
+end note
+
+RepoImpl -> Mapper : selectByUsername(username)
+activate Mapper
+Mapper -> DB : SELECT * FROM t_user\nWHERE username = ?
+DB --> Mapper : null (不存在)
+Mapper --> RepoImpl : null
+deactivate Mapper
+
+RepoImpl --> RepoInterface : false
+deactivate RepoImpl
+RepoInterface --> DomainService : false (用户名可用)
+deactivate RepoInterface
+
+' 业务规则：密码加密
+DomainService -> DomainService : encryptPassword(password)
+note right: 业务规则：密码必须加密存储
+
+' 保存用户
+DomainService -> RepoInterface : save(User)
+activate RepoInterface
+
+RepoInterface -> RepoImpl : save(User)
+activate RepoImpl
+
+RepoImpl -> RepoImpl : toPO(User)\nEntity → PO 转换
+
+RepoImpl -> Mapper : insert(UserPO)
+activate Mapper
+Mapper -> DB : INSERT INTO t_user\n(username, password, status, ...)
+DB --> Mapper : 1 (affected rows)
+Mapper --> RepoImpl : UserPO (with id)
+deactivate Mapper
+
+RepoImpl -> RepoImpl : toEntity(UserPO)\nPO → Entity 转换
+
+RepoImpl --> RepoInterface : User (with id)
+deactivate RepoImpl
+RepoInterface --> DomainService : User (with id)
+deactivate RepoInterface
+
+DomainService --> AppService : User (已保存)
+deactivate DomainService
+
+== 5. 发布领域事件 ==
+
+AppService -> EventPubInterface : publish(UserRegisteredEvent)
+activate EventPubInterface
+
+EventPubInterface -> EventProducer : publish(UserRegisteredEvent)
+activate EventProducer
+
+EventProducer -> MQ : send(UserRegisteredEvent)
+note right of MQ
+  异步处理：
+  - 发送欢迎邮件
+  - 初始化用户积分
+  - 推送新手引导
+end note
+
+EventProducer --> EventPubInterface : void
+deactivate EventProducer
+EventPubInterface --> AppService : void
+deactivate EventPubInterface
+
+== 6. 返回结果 ==
+
+AppService -> Assembler : toVO(User)
+activate Assembler
+Assembler --> AppService : UserVO
+deactivate Assembler
+
+AppService --> Controller : UserVO
+deactivate AppService
+
+Controller --> User : 200 OK\n{id, username, status: "PENDING"}
+deactivate Controller
+
+@enduml
